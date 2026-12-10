@@ -1,0 +1,12 @@
+{
+  "name": "switchyard-model-claude",
+  "version": "0.1.0",
+  "description": "Aiguille Claude Code vers des serveurs LLM locaux (llama.cpp, vLLM...) depuis /model, en direct, sans toucher a la voix ni a la recherche web",
+  "license": "MIT",
+  "keywords": [
+    "local-llm",
+    "llama.cpp",
+    "vllm",
+    "model-picker"
+  ]
+}
