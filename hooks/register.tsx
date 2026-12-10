@@ -434,6 +434,19 @@ async function syncEnv($: Api, model: string): Promise<void> {
 
 // ---------------------------------------------------------------- retour sur Claude
 
+// Bascule comme si l'utilisateur avait tape /model <nom>, via $.command.run (prompt.submit refuse les textes en « / »).
+// En cas d'echec, la cause est affichee et journalisee.
+// Decalee d'un instant : appelee depuis un hook command.run, elle attendrait le tour que ce hook retient.
+function switchModel($: Api, target: string): void {
+  $.clock.after(150, () => {
+    $.command.run({ command: 'model', args: target }).catch((err: unknown) => {
+      const why = err instanceof Error ? err.message : String(err)
+      $.ui.toast('Bascule refusee : ' + why.slice(0, 140) + ' - tape /model ' + target)
+      void load($).then((d) => debugLog($, d, 'switchModel ' + target + ' : ' + why))
+    })
+  })
+}
+
 // Le modele actif est-il l'un de ceux de la liste donnee ? Si oui on repasse sur le modele d'avant (ou le defaut), en direct.
 async function fallbackIfActive($: Api, gone: ModelInfo[], why: string): Promise<boolean> {
   let current: string
@@ -444,9 +457,7 @@ async function fallbackIfActive($: Api, gone: ModelInfo[], why: string): Promise
   }
   if (!gone.some((m) => m.alias === current)) return false
   const target = lastClaude ?? 'default'
-  $.prompt.submit({ text: '/model ' + target, asUser: true }).catch(() => {
-    $.ui.toast('switchyard : ' + why + ' - tape /model ' + target)
-  })
+  switchModel($, target)
   $.ui.toast('switchyard : ' + why + ', retour sur ' + (lastClaude ?? 'le modele par defaut'))
   return true
 }
@@ -673,9 +684,7 @@ async function runCommand($: Api, args: string): Promise<string> {
       }
       if (!model) return 'Aucun modele local actif ne correspond a « ' + want + ' ». /endpoint list'
       // Soumis comme si tu avais tape /model <alias> : file d'attente, execute quand la session est libre
-      $.prompt.submit({ text: '/model ' + model, asUser: true }).catch(() => {
-        $.ui.toast('Bascule refusee : tape /model ' + model)
-      })
+      switchModel($, model)
       return 'Bascule demandee : /model ' + model
     }
 
@@ -862,7 +871,7 @@ export const register: Register = (on) => {
           <Input
             key="add-url"
             label="URL"
-            placeholder="http://localhost:2483"
+            placeholder="http://localhost:8080"
             submitLabel="ajouter"
             autoFocus
             onSubmit={(v) => {
