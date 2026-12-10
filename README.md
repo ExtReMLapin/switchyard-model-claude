@@ -7,6 +7,6 @@ A Claude Code mod for llama.cpp, vLLM or any server that speaks the Anthropic `/
 
 Type `/endpoint` for the menu: add a server by URL, then pick a model to switch to it live. `/endpoint help` lists the text commands.
 
-Claude Code does not let a mod add rows to the `/model` picker, so local models are chosen in `/endpoint`, or suggested as you type `/model` (completion rows). Nothing is written to `settings.json`.
+Local models show up in `/model` as "Local · server · model" rows. Claude Code only reads picker rows from settings, so the mod writes its own `local-*` rows to `~/.claude/settings.json` (nothing else is touched). Run `/endpoint set picker off` before uninstalling to remove them.
 
 MIT

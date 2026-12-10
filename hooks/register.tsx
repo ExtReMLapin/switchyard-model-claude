@@ -53,6 +53,8 @@ type Prefs = {
   debug?: boolean
   // Outils MCP envoyes au modele local : auto (tous si la fenetre >= 200k, aucun sinon), all, none, ou une regex sur le nom
   mcpTools?: string
+  // Ecrire les lignes « Local » dans modelPicker (settings.json) : true par defaut, off les retire
+  picker?: boolean
 }
 
 type Stored = { endpoints: Endpoint[]; prefs: Prefs }
@@ -268,9 +270,43 @@ async function configDir($: Api): Promise<string> {
   return home + '/.claude'
 }
 
-// Claude Code ne lit modelPicker que dans les reglages (utilisateur, geres, --settings), jamais depuis un mod :
-// les modeles locaux se choisissent dans /endpoint, ou en tapant /model <alias>. Rien n'est ecrit dans settings.json.
-async function syncPicker(_$: Api, _data?: Stored): Promise<string | undefined> {
+// Claude Code ne lit modelPicker que dans les reglages (utilisateur, geres, --settings), jamais depuis un mod : pour que
+// les modeles locaux figurent dans /model, on ecrit nos lignes dans ~/.claude/settings.json. Seules les lignes dont le
+// modele commence par « local- » sont les notres ; les autres reglages et lignes de l'utilisateur ne sont pas touches.
+// /endpoint set picker off les retire toutes et arrete d'ecrire.
+async function syncPicker($: Api, data: Stored): Promise<string | undefined> {
+  const path = (await configDir($)) + '/settings.json'
+  let obj: any = {}
+  if (await $.fs.exists(path)) {
+    // un BOM en tete (editeurs Windows) n'est pas du JSON valide : on l'ignore
+    const text = ((await $.fs.read(path)) as string).replace(/^\uFEFF/, '')
+    try {
+      obj = text.trim() ? JSON.parse(text) : {}
+    } catch {
+      return "settings.json illisible : la liste de /model n'a pas ete mise a jour"
+    }
+  }
+  const before = JSON.stringify(obj)
+  const rows =
+    data.prefs.picker === false
+      ? []
+      : data.endpoints
+          .filter((e) => e.enabled)
+          .flatMap((ep) => ep.models.map((m) => ({ model: m.alias, label: m.label, description: m.description })))
+  const mp: any = obj.modelPicker && typeof obj.modelPicker === 'object' ? obj.modelPicker : {}
+  const kept = (Array.isArray(mp.options) ? mp.options : []).filter(
+    (o: any) => !(typeof o?.model === 'string' && o.model.startsWith(PREFIX)),
+  )
+  const options = [...kept, ...rows]
+  if (options.length) {
+    obj.modelPicker = { ...mp, options }
+  } else if (obj.modelPicker) {
+    delete mp.options
+    if (Object.keys(mp).length) obj.modelPicker = mp
+    else delete obj.modelPicker
+  }
+  if (JSON.stringify(obj) === before) return undefined
+  await $.fs.write(path, JSON.stringify(obj, null, 2) + '\n')
   return undefined
 }
 
@@ -471,7 +507,7 @@ const HELP = [
   '  /endpoint set ctx <nom> <64k|auto>      force la fenetre de contexte d un serveur (l autocompactage s y cale)',
   '  /endpoint set tools auto|all|none|REGEX outils MCP envoyes au modele local (auto : tous si fenetre >= 200k, aucun sinon)',
   '',
-  'Les modeles ne figurent pas dans la liste de /model (Claude Code ne la lit que dans settings.json) : choisis-les ici, ou tape /model <alias>.',
+  'Les modeles figurent dans /model (lignes « Local · ... » ecrites dans settings.json) ; /endpoint set picker off les retire.',
 ].join('\n')
 
 function normalizeUrl(s: string): string | undefined {
@@ -577,7 +613,7 @@ async function runCommand($: Api, args: string): Promise<string> {
       return (
         'Ajoute : ' + ep.name + ' (' + url + ')\n' +
         ep.models.map((m) => '  ' + m.id + '  →  ' + m.alias + (m.description ? '  · ' + m.description : '')).join('\n') +
-        '\n\nBascule : /endpoint (menu) ou /model ' + (ep.models[0]?.alias ?? '<alias>') +
+        '\n\nBascule : /model (lignes « Local · ' + ep.name + ' »), /endpoint (menu) ou /model ' + (ep.models[0]?.alias ?? '<alias>') +
         (warn ? '\n⚠ ' + warn : '')
       )
     }
@@ -611,6 +647,7 @@ async function runCommand($: Api, args: string): Promise<string> {
       if (tokens[0] && !find(tokens[0])) return 'Endpoint inconnu : ' + tokens[0]
       const r = await refreshAll($, tokens[0] ? find(tokens[0])?.name : undefined)
       const d = await load($)
+      await syncPicker($, d)
       return (r.failed.length ? '⚠ Echec : ' + r.failed.join(', ') + '\n\n' : '') + render(d, '', now)
     }
 
@@ -698,12 +735,18 @@ async function runCommand($: Api, args: string): Promise<string> {
         await save($, data)
         return 'Outils MCP envoyes aux modeles locaux : ' + data.prefs.mcpTools
       }
+      if (key === 'picker' && (val === 'on' || val === 'off')) {
+        data.prefs.picker = val === 'on'
+        await save($, data)
+        const warn = await syncPicker($, data)
+        return (val === 'on' ? 'Lignes « Local » ajoutees a /model (settings.json).' : 'Lignes « Local » retirees de /model et de settings.json : plus rien n\'y est ecrit.') + (warn ? '\n⚠ ' + warn : '')
+      }
       if (key === 'debug' && (val === 'on' || val === 'off')) {
         data.prefs.debug = val === 'on'
         await save($, data)
         return 'Journal de routage ' + val + ' : ' + (await configDir($)) + '/switchyard-debug.log'
       }
-      return 'Usage : /endpoint set background on|off  |  set websearch <modele claude>  |  set tools auto|all|none|<regex>  |  set ctx <nom> <tokens|auto>  |  set debug on|off'
+      return 'Usage : /endpoint set background on|off  |  set websearch <modele claude>  |  set tools auto|all|none|<regex>  |  set ctx <nom> <tokens|auto>  |  set picker on|off  |  set debug on|off'
     }
 
     default:
@@ -736,6 +779,11 @@ export const register: Register = (on) => {
       refreshAll($)
         .then(async (r) => {
           if (r.failed.length) $.ui.toast('switchyard : ' + r.failed.join(', '))
+          try {
+            await syncPicker($, await load($))
+          } catch {
+            /* sans importance */
+          }
           try {
             await syncEnv($, await $.session.model())
           } catch {
