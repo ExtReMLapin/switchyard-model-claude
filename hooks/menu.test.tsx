@@ -5,7 +5,7 @@ const PANE = {
   component: 'Pane',
   requestId: 'endpoints',
   props: {
-    title: 'Serveurs locaux',
+    title: 'Local servers',
     isFocused: true,
     bodyColumns: 80,
     placement: 'dock',
@@ -30,7 +30,7 @@ const seeded = {
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test('le panneau liste les serveurs et leurs modèles (' + surface + ')', async ($, on) => {
+  test('the pane lists the servers and their models (' + surface + ')', async ($, on) => {
     on('store.get', () => ({ value: seeded }))
     on('session.model', () => ({ value: 'claude-sonnet-5-5' }))
     on('clock.now', () => ({ value: 1000 }))
@@ -39,7 +39,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect((await ui.find({ type: 'Button', key: 'open:myserver' }))?.text).toContain('myserver')
     expect(await ui.find({ type: 'Button', key: 'open:myserver' })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'add' })).toBeTruthy()
-    // le détail s'ouvre sur un appui, avec ses modèles et ses actions
+    // a press opens the detail view, with its models and actions
     await ui.press({ key: 'open:myserver' })
     expect(await ui.find({ type: 'Button', key: 'use:local-myserver-qwen' })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'toggle:myserver' })).toBeTruthy()
@@ -47,7 +47,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
-test('désactiver un serveur écrit dans le stockage', async ($, on) => {
+test('disabling a server writes to storage', async ($, on) => {
   let saved: any
   on('store.get', () => ({ value: saved ?? seeded }))
   on('store.set', (_, e: any) => {
@@ -65,7 +65,7 @@ test('désactiver un serveur écrit dans le stockage', async ($, on) => {
   await ui.unmount()
 })
 
-test('supprimer demande une confirmation', async ($, on) => {
+test('removing asks for confirmation', async ($, on) => {
   let saved: any
   on('store.get', () => ({ value: saved ?? seeded }))
   on('store.set', (_, e: any) => {
@@ -79,9 +79,9 @@ test('supprimer demande une confirmation', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'open:myserver' })
   await ui.press({ key: 'remove:myserver' })
-  // Premier appui : rien n'est supprimé, le bouton change de libellé
+  // First press: nothing is removed, the button changes its label
   expect(saved).toBeUndefined()
-  expect((await ui.find({ type: 'Button', key: 'remove:myserver' }))?.text).toMatch(/Confirmer/)
+  expect((await ui.find({ type: 'Button', key: 'remove:myserver' }))?.text).toMatch(/Confirm/)
   await ui.press({ key: 'remove:myserver' })
   expect(saved?.endpoints?.length).toBe(0)
   await ui.unmount()

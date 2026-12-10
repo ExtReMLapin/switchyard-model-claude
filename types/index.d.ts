@@ -1,13 +1,13 @@
 export type Menu = {
-  // list : la liste des serveurs ; add : le champ pour saisir une URL
+  // list: the server list; detail: one server; add: the URL field
   mode: 'list' | 'detail' | 'add'
-  // serveur ouvert dans le detail
+  // server open in the detail view
   sel: string
-  // derniere reponse d'une action, affichee sous la liste
+  // last answer of an action, shown under the list
   msg: string
-  // nom du serveur dont la suppression attend une confirmation
+  // name of the server whose removal awaits confirmation
   confirm: string
-  // compteur pour redessiner le panneau apres un changement du stockage
+  // counter that redraws the pane after a storage change
   tick: number
 }
 

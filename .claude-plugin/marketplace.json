@@ -7,8 +7,8 @@
     {
       "name": "switchyard-model-claude",
       "source": "./",
-      "description": "Endpoints LLM locaux (llama.cpp, vLLM) dans /model, voix et recherche web conservees"
+      "description": "Local LLM endpoints (llama.cpp, vLLM) in /model, voice and web search kept"
     }
   ],
-  "description": "Aiguille Claude Code vers des serveurs LLM locaux depuis /model"
+  "description": "Switch Claude Code to local LLM servers from /model"
 }

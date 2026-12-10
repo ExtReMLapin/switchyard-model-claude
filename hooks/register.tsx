@@ -4,19 +4,19 @@ import type { Register } from 'claude-code'
 import type { Menu } from '../types'
 
 /*
- * switchyard-model-claude : des endpoints LLM locaux (llama.cpp, vLLM, tout serveur qui parle
- * l'API Anthropic Messages sur /v1/messages) comme modeles de Claude Code.
+ * switchyard-model-claude: local LLM endpoints (llama.cpp, vLLM, any server that speaks the
+ * Anthropic Messages API on /v1/messages) as Claude Code models.
  *
- * Principe : rien ne change dans l'environnement du processus qui touche a
- * l'authentification. Le login claude.ai reste actif (voix, WebSearch). Le mod
- * intercepte seulement les requetes d'inference que le moteur envoie
- * (evenement http.fetch, origine "engine"), et ne reecrit que celles dont le
- * modele est un alias local-*. Le jeton OAuth n'est jamais envoye au serveur local.
+ * Principle: nothing that touches authentication changes in the process environment.
+ * The claude.ai login stays active (voice, web search). The mod only intercepts the
+ * inference requests the engine sends (http.fetch event, origin "engine") and only
+ * rewrites those whose model is a local-* alias. The OAuth token is never sent to the
+ * local server.
  */
 
 type Api = any
 
-// Menu interactif de /endpoint : un panneau, et son etat (mode, derniere reponse, confirmation, compteur de redessin)
+// Interactive /endpoint menu: one pane and its state (mode, last answer, confirmation, redraw counter)
 const PANE = 'endpoints'
 const menu = atom(
   { plugin: 'switchyard-model-claude', key: 'menu' } as const,
@@ -40,20 +40,20 @@ type Endpoint = {
   models: ModelInfo[]
   refreshedAt?: number
   error?: string
-  // Fenetre de contexte forcee (tokens), quand /v1/models ne la donne pas ou qu'on veut la limiter
+  // Forced context window (tokens), for when /v1/models does not report it or you want to cap it
   ctxOverride?: number
 }
 
 type Prefs = {
-  // Les requetes annexes (titres, resumes, sous-agents Haiku...) suivent le modele local actif
+  // Side requests (titles, summaries, Haiku subagents...) follow the active local model
   captureBackground: boolean
-  // Modele Claude qui execute la vraie recherche web serveur quand la session est sur un modele local
+  // Claude model that runs the real server-side web search while the session is on a local model
   webSearchModel: string
-  // Journal des requetes d'inference (decision de routage, jamais le contenu des messages)
+  // Inference request log (routing decision, never the message content)
   debug?: boolean
-  // Outils MCP envoyes au modele local : auto (tous si la fenetre >= 200k, aucun sinon), all, none, ou une regex sur le nom
+  // MCP tools sent to the local model: auto (all if the window is >= 200k, none otherwise), all, none, or a regex on the name
   mcpTools?: string
-  // Ecrire les lignes « Local » dans modelPicker (settings.json) : true par defaut, off les retire
+  // Write the "Local" rows into modelPicker (settings.json): on by default, off removes them
   picker?: boolean
 }
 
@@ -65,8 +65,8 @@ const PREFIX = 'local-'
 const DEFAULT_PREFS: Prefs = { captureBackground: true, webSearchModel: 'claude-haiku-5-5' }
 const CACHE_MS = 5000
 
-// Seuls ces champs de premier niveau partent vers un serveur local : le reste (metadata, data_flow, thread,
-// diagnostics, context_management, output_config, safeguards...) est specifique a l'API d'Anthropic ou identifie le compte.
+// Only these top-level fields go to a local server: the rest (metadata, data_flow, thread,
+// diagnostics, context_management, output_config, safeguards...) is specific to Anthropic's API or identifies the account.
 const ALLOWED_TOP = [
   'model',
   'messages',
@@ -82,21 +82,21 @@ const ALLOWED_TOP = [
   'thinking',
 ]
 
-// Modele Claude qui rend le verdict du classificateur de securite de l'auto mode (ses requetes ne vont jamais au modele local)
+// Claude model that renders the auto-mode security classifier's verdict (its requests never go to the local model)
 const GUARD_MODEL = 'claude-sonnet-5-5'
 
 let cache: { at: number; data: Stored } | null = null
 let appliedCtx: number | undefined
-// Caracteres par token, mesure sur les reponses du serveur local (le JSON d'une requete Claude Code tourne autour de 4)
+// Characters per token, measured on the local server's responses (a Claude Code request's JSON runs around 4)
 let charsPerToken = 3.6
 let lastBodyChars = 0
-// Poids des outils par serveur MCP dans la derniere requete principale vue (pour /endpoint tools)
+// Tool weight per MCP server in the last main request seen (for /endpoint tools)
 let toolStats: { at: number; model: string; perServer: Record<string, { count: number; chars: number }>; systemChars: number; messagesChars: number } | null = null
 let incrementalOff = false
-// Dernier modele non local utilise dans la session principale : celui qu'on retrouve quand le modele local disparait
+// Last non-local model used in the main session: the one we go back to when the local model disappears
 let lastClaude: string | undefined
 
-// ---------------------------------------------------------------- stockage
+// ---------------------------------------------------------------- storage
 
 async function load($: Api): Promise<Stored> {
   const now = (await $.clock.now()) as number
@@ -143,7 +143,7 @@ async function debugLog($: Api, data: Stored, line: unknown): Promise<void> {
     const keep = old.length > 200_000 ? old.slice(-100_000) : old
     await $.fs.write(path, keep + JSON.stringify(line) + '\n')
   } catch {
-    /* sans importance */
+    /* not important */
   }
 }
 
@@ -178,7 +178,7 @@ function describeRequest(body: any): any {
   }
 }
 
-// ---------------------------------------------------------------- decouverte
+// ---------------------------------------------------------------- discovery
 
 function fmtCtx(n?: number): string {
   if (!n) return ''
@@ -206,10 +206,10 @@ function readModels(json: any): RawModel[] {
     if (params) parts.push(Math.round(params / 1e9) + 'B params')
     else if (idSize) parts.push(idSize[1] + 'B')
     const bytes = Number(meta.size ?? 0)
-    if (bytes) parts.push((bytes / 1073741824).toFixed(1) + ' Go')
+    if (bytes) parts.push((bytes / 1073741824).toFixed(1) + ' GB')
     const st = m.status?.value
     if (typeof st === 'string') parts.push(st)
-    if (m.asleep === true) parts.push('en veille')
+    if (m.asleep === true) parts.push('asleep')
     out.push({ id, ctx: ctx || undefined, description: parts.join(' · '), owner: m.owned_by })
   }
   return out
@@ -225,9 +225,9 @@ async function fetchModels($: Api, ep: Pick<Endpoint, 'url' | 'key'>): Promise<{
     const r = await $.http.fetch(ep.url + '/v1/models', { headers, timeoutMs: 4000 })
     if (!r.ok) return { error: 'HTTP ' + r.status }
     const raws = readModels(JSON.parse(r.text))
-    if (!raws.length) return { error: 'aucun modele dans /v1/models' }
-    // llama.cpp : /v1/models donne le contexte total du serveur, mais une requete n'a droit qu'au contexte d'un slot
-    // (total / nombre de slots, sauf cache KV unifie). /props donne ce contexte par slot : on garde le plus petit.
+    if (!raws.length) return { error: 'no model in /v1/models' }
+    // llama.cpp: /v1/models reports the server's total context, but one request only gets one slot's context
+    // (total / number of slots, unless the KV cache is unified). /props gives that per-slot context: keep the smaller one.
     try {
       const p = await $.http.fetch(ep.url + '/props', { headers, timeoutMs: 3000 })
       if (p.ok) {
@@ -237,13 +237,13 @@ async function fetchModels($: Api, ep: Pick<Endpoint, 'url' | 'key'>): Promise<{
         for (const r of raws) {
           if (slotCtx > 0 && (!r.ctx || slotCtx < r.ctx)) {
             r.ctx = slotCtx
-            r.description = r.description.replace(/ctx \S+/, 'ctx ' + fmtCtx(slotCtx) + ' par slot')
+            r.description = r.description.replace(/ctx \S+/, 'ctx ' + fmtCtx(slotCtx) + ' per slot')
           }
           if (slots > 1) r.description += ' · ' + slots + ' slots'
         }
       }
     } catch {
-      /* pas un serveur llama.cpp : on garde ce que /v1/models annonce */
+      /* not a llama.cpp server: keep what /v1/models reports */
     }
     return { raws }
   } catch (err: any) {
@@ -256,12 +256,12 @@ function applyModels(ep: Endpoint, raws: RawModel[]): void {
     id: r.id,
     alias: aliasOf(ep.name, r.id),
     label: 'Local · ' + ep.name + ' · ' + r.id,
-    description: (r.description || 'modele local') + (ep.ctxOverride ? ' · ctx force ' + fmtCtx(ep.ctxOverride) : ''),
+    description: (r.description || 'local model') + (ep.ctxOverride ? ' · forced ctx ' + fmtCtx(ep.ctxOverride) : ''),
     ctx: ep.ctxOverride ?? r.ctx,
   }))
 }
 
-// ---------------------------------------------------------------- environnement
+// ---------------------------------------------------------------- environment
 
 async function configDir($: Api): Promise<string> {
   const custom = await $.env.get('CLAUDE_CONFIG_DIR')
@@ -270,20 +270,20 @@ async function configDir($: Api): Promise<string> {
   return home + '/.claude'
 }
 
-// Claude Code ne lit modelPicker que dans les reglages (utilisateur, geres, --settings), jamais depuis un mod : pour que
-// les modeles locaux figurent dans /model, on ecrit nos lignes dans ~/.claude/settings.json. Seules les lignes dont le
-// modele commence par « local- » sont les notres ; les autres reglages et lignes de l'utilisateur ne sont pas touches.
-// /endpoint set picker off les retire toutes et arrete d'ecrire.
+// Claude Code only reads modelPicker from settings (user, managed, --settings), never from a mod: to make the local
+// models appear in /model, we write our rows into ~/.claude/settings.json. Only rows whose model starts with "local-"
+// are ours; the user's other settings and rows are left alone.
+// /endpoint set picker off removes them all and stops writing.
 async function syncPicker($: Api, data: Stored): Promise<string | undefined> {
   const path = (await configDir($)) + '/settings.json'
   let obj: any = {}
   if (await $.fs.exists(path)) {
-    // un BOM en tete (editeurs Windows) n'est pas du JSON valide : on l'ignore
+    // a leading BOM (Windows editors) is not valid JSON: ignore it
     const text = ((await $.fs.read(path)) as string).replace(/^\uFEFF/, '')
     try {
       obj = text.trim() ? JSON.parse(text) : {}
     } catch {
-      return "settings.json illisible : la liste de /model n'a pas ete mise a jour"
+      return "settings.json is unreadable: the /model list was not updated"
     }
   }
   const before = JSON.stringify(obj)
@@ -310,7 +310,7 @@ async function syncPicker($: Api, data: Stored): Promise<string | undefined> {
   return undefined
 }
 
-// ---------------------------------------------------------------- conversion de requete
+// ---------------------------------------------------------------- request conversion
 
 function systemText(body: any): string {
   if (typeof body?.system === 'string') return body.system
@@ -318,7 +318,7 @@ function systemText(body: any): string {
   return ''
 }
 
-// Classificateur de securite de l'auto mode : c'est lui qui autorise ou bloque les appels d'outils, il reste sur Claude
+// Auto-mode security classifier: it allows or blocks tool calls, and it stays on Claude
 function isGuardRequest(body: any): boolean {
   return systemText(body).includes('You are a security monitor for autonomous AI coding agents')
 }
@@ -343,8 +343,8 @@ function cleanBlock(b: any): any {
   return rest
 }
 
-// Les messages partent tels que Claude Code les construit (y compris un role "system" en cours de conversation :
-// si le chat template du serveur le refuse, c'est au template de le gerer). On retire seulement ce qui est propre a l'API d'Anthropic.
+// Messages go out as Claude Code builds them (including a mid-conversation "system" role: if the
+// server's chat template rejects it, the template has to handle it). Only Anthropic-specific bits are removed.
 function normalizeMessages(msgs: any[]): any[] {
   return msgs.map((m) => {
     if (typeof m.content === 'string') return m
@@ -401,13 +401,13 @@ function convert(body: any, m: ModelInfo, prefs: Prefs): { body: any; est: numbe
   return { body: out, est, chars }
 }
 
-// ---------------------------------------------------------------- environnement du moteur
+// ---------------------------------------------------------------- engine environment
 
-// Deux reglages du moteur dependent du modele actif, et aucun ne touche a l'authentification (voix et recherche web intactes) :
-//  - la fenetre de contexte : le moteur suppose 1M tokens pour un identifiant inconnu, ce qui empecherait l'autocompactage.
-//    CLAUDE_CODE_MAX_CONTEXT_TOKENS est ignoree pour les modeles Claude, inutile de la retirer.
-//  - le corps de requete incremental : avec l'API d'Anthropic, le moteur n'envoie que les nouveaux messages (champ "thread")
-//    et le serveur retient le reste. Un serveur local n'a aucun etat : on le desactive tant qu'un modele local est actif.
+// Two engine settings depend on the active model, and neither touches authentication (voice and web search stay intact):
+//  - the context window: the engine assumes 1M tokens for an unknown model id, which would prevent autocompaction.
+//    CLAUDE_CODE_MAX_CONTEXT_TOKENS is ignored for Claude models, so there is no need to remove it.
+//  - the incremental request body: with Anthropic's API the engine only sends the new messages ("thread" field)
+//    and the server remembers the rest. A local server is stateless: this is turned off while a local model is active.
 async function syncEnv($: Api, model: string): Promise<void> {
   const data = await load($)
   const t = findTarget(data, model)
@@ -424,7 +424,7 @@ async function syncEnv($: Api, model: string): Promise<void> {
     }
     return
   }
-  // Retour sur un modele Claude : on rend au moteur son mode incremental
+  // Back on a Claude model: give the engine its incremental mode back
   if (incrementalOff || (await $.store.get('incrementalOff'))) {
     incrementalOff = false
     await $.store.delete('incrementalOff')
@@ -432,22 +432,22 @@ async function syncEnv($: Api, model: string): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------- retour sur Claude
+// ---------------------------------------------------------------- back to Claude
 
-// Bascule comme si l'utilisateur avait tape /model <nom>, via $.command.run (prompt.submit refuse les textes en « / »).
-// En cas d'echec, la cause est affichee et journalisee.
-// Decalee d'un instant : appelee depuis un hook command.run, elle attendrait le tour que ce hook retient.
+// Switch as if the user had typed /model <name>, through $.command.run (prompt.submit refuses text starting with "/").
+// Deferred a moment: called from a command.run hook it would wait on the turn that hook holds.
+// On failure, the cause is shown and logged.
 function switchModel($: Api, target: string): void {
   $.clock.after(150, () => {
     $.command.run({ command: 'model', args: target }).catch((err: unknown) => {
       const why = err instanceof Error ? err.message : String(err)
-      $.ui.toast('Bascule refusee : ' + why.slice(0, 140) + ' - tape /model ' + target)
+      $.ui.toast('Switch refused: ' + why.slice(0, 140) + ' - type /model ' + target)
       void load($).then((d) => debugLog($, d, 'switchModel ' + target + ' : ' + why))
     })
   })
 }
 
-// Le modele actif est-il l'un de ceux de la liste donnee ? Si oui on repasse sur le modele d'avant (ou le defaut), en direct.
+// Is the active model one of the given list? If so, switch back live to the previous model (or the default).
 async function fallbackIfActive($: Api, gone: ModelInfo[], why: string): Promise<boolean> {
   let current: string
   try {
@@ -458,11 +458,11 @@ async function fallbackIfActive($: Api, gone: ModelInfo[], why: string): Promise
   if (!gone.some((m) => m.alias === current)) return false
   const target = lastClaude ?? 'default'
   switchModel($, target)
-  $.ui.toast('switchyard : ' + why + ', retour sur ' + (lastClaude ?? 'le modele par defaut'))
+  $.ui.toast('switchyard: ' + why + ', back on ' + (lastClaude ?? 'the default model'))
   return true
 }
 
-// ---------------------------------------------------------------- rafraichissement
+// ---------------------------------------------------------------- refresh
 
 async function refreshOne($: Api, ep: Endpoint): Promise<boolean> {
   const res = await fetchModels($, ep)
@@ -495,30 +495,31 @@ async function refreshAll($: Api, only?: string): Promise<{ changed: boolean; fa
   if (changed) {
     await syncPicker($, data)
     const nowAliases = new Set(data.endpoints.flatMap((e) => (e.enabled ? e.models.map((m) => m.alias) : [])))
-    await fallbackIfActive($, beforeModels.filter((m) => !nowAliases.has(m.alias)), 'modele disparu du serveur')
+    await fallbackIfActive($, beforeModels.filter((m) => !nowAliases.has(m.alias)), 'model gone from the server')
   }
   return { changed, failed }
 }
 
-// ---------------------------------------------------------------- commande /endpoint
+// ---------------------------------------------------------------- /endpoint command
 
 const HELP = [
-  '/endpoint : modeles locaux (serveurs compatibles API Anthropic Messages : llama.cpp, vLLM...)',
+  '/endpoint: local models (servers compatible with the Anthropic Messages API: llama.cpp, vLLM...)',
   '',
-  '  /endpoint add <url> [nom] [--key CLE]   ajoute un serveur et lit ses modeles via /v1/models',
-  '  /endpoint list                          liste les serveurs et leurs modeles',
-  '  /endpoint use <nom|alias>               bascule en direct sur un modele local (equivaut a /model)',
-  '  /endpoint use claude                    revient au modele Claude par defaut',
-  '  /endpoint disable|enable <nom>          desactive ou reactive un serveur',
-  '  /endpoint remove <nom>                  supprime un serveur',
-  '  /endpoint refresh [nom]                 relit /v1/models',
-  '  /endpoint tools                         poids du prompt, des messages et de chaque serveur MCP (qui mange le contexte)',
-  '  /endpoint set background on|off         requetes annexes (titres, sous-agents) sur le modele local',
-  '  /endpoint set websearch <modele>        modele Claude qui execute la recherche web',
-  '  /endpoint set ctx <nom> <64k|auto>      force la fenetre de contexte d un serveur (l autocompactage s y cale)',
-  '  /endpoint set tools auto|all|none|REGEX outils MCP envoyes au modele local (auto : tous si fenetre >= 200k, aucun sinon)',
+  '  /endpoint add <url> [name] [--key KEY]  add a server and read its models from /v1/models',
+  '  /endpoint list                          list servers and their models',
+  '  /endpoint use <name|alias>              switch live to a local model (same as /model)',
+  '  /endpoint use claude                    go back to the default Claude model',
+  '  /endpoint disable|enable <name>         disable or re-enable a server',
+  '  /endpoint remove <name>                 remove a server',
+  '  /endpoint refresh [name]                re-read /v1/models',
+  '  /endpoint tools                         weight of the prompt, messages and each MCP server (what eats the context)',
+  '  /endpoint set background on|off         side requests (titles, subagents) on the local model',
+  '  /endpoint set websearch <model>         Claude model that runs web search',
+  '  /endpoint set ctx <name> <64k|auto>     force a server\'s context window (autocompaction follows it)',
+  '  /endpoint set tools auto|all|none|REGEX MCP tools sent to the local model (auto: all if window >= 200k, none otherwise)',
+  '  /endpoint set picker on|off             write or remove the "Local" rows of /model in settings.json',
   '',
-  'Les modeles figurent dans /model (lignes « Local · ... » ecrites dans settings.json) ; /endpoint set picker off les retire.',
+  'Models appear in /model ("Local · ..." rows written to settings.json); /endpoint set picker off removes them.',
 ].join('\n')
 
 function normalizeUrl(s: string): string | undefined {
@@ -556,21 +557,21 @@ function uniqueName(data: Stored, wanted: string): string {
 }
 
 function ago(ms?: number, now?: number): string {
-  if (!ms || !now) return 'jamais'
+  if (!ms || !now) return 'never'
   const s = Math.max(0, Math.round((now - ms) / 1000))
   return s < 90 ? s + ' s' : Math.round(s / 60) + ' min'
 }
 
 function render(data: Stored, current: string, now: number): string {
-  if (!data.endpoints.length) return 'Aucun endpoint. Ajoute-en un : /endpoint add http://hote:port'
-  const lines = ['Endpoints locaux · modele courant : ' + current, '']
+  if (!data.endpoints.length) return 'No endpoint yet. Add one: /endpoint add http://host:port'
+  const lines = ['Local endpoints · current model: ' + current, '']
   data.endpoints.forEach((ep, i) => {
     lines.push(
-      (i + 1) + '. ' + (ep.enabled ? '●' : '○') + ' ' + ep.name + '  ' + ep.url + (ep.key ? '  (cle)' : '') +
-        '  · lu il y a ' + ago(ep.refreshedAt, now) + (ep.enabled ? '' : '  · DESACTIVE') + (ep.error ? '  · ERREUR : ' + ep.error : ''),
+      (i + 1) + '. ' + (ep.enabled ? '●' : '○') + ' ' + ep.name + '  ' + ep.url + (ep.key ? '  (key)' : '') +
+        '  · read ' + ago(ep.refreshedAt, now) + ' ago' + (ep.enabled ? '' : '  · DISABLED') + (ep.error ? '  · ERROR: ' + ep.error : ''),
     )
     for (const m of ep.models) lines.push('     ' + m.id + '  →  ' + m.alias + (m.description ? '  · ' + m.description : ''))
-    if (!ep.models.length) lines.push('     (aucun modele connu)')
+    if (!ep.models.length) lines.push('     (no known model)')
   })
   return lines.join('\n')
 }
@@ -593,7 +594,7 @@ async function runCommand($: Api, args: string): Promise<string> {
       try {
         current = await $.session.model()
       } catch {
-        /* sans importance */
+        /* not important */
       }
       return render(data, current, now)
     }
@@ -601,13 +602,13 @@ async function runCommand($: Api, args: string): Promise<string> {
     case 'add': {
       const { pos, flags } = parseArgs(tokens)
       const rawUrl = pos[0]
-      if (!rawUrl) return 'Usage : /endpoint add <url> [nom] [--key CLE]'
+      if (!rawUrl) return 'Usage: /endpoint add <url> [name] [--key KEY]'
       const url = normalizeUrl(rawUrl)
-      if (!url) return 'URL invalide : ' + rawUrl
+      if (!url) return 'Invalid URL: ' + rawUrl
       const dup = data.endpoints.find((e) => e.url === url)
-      if (dup) return 'Deja ajoute sous le nom « ' + dup.name + ' ». /endpoint refresh ' + dup.name + ' pour relire ses modeles.'
+      if (dup) return 'Already added as "' + dup.name + '". /endpoint refresh ' + dup.name + ' to re-read its models.'
       const res = await fetchModels($, { url, key: flags.key })
-      if (!res.raws) return 'Lecture de ' + url + '/v1/models impossible (' + res.error + '). Rien n\'a ete ajoute.'
+      if (!res.raws) return 'Could not read ' + url + '/v1/models (' + res.error + '). Nothing was added.'
       const host = new URL(url)
       const ep: Endpoint = {
         name: uniqueName(data, pos[1] ?? res.raws[0]?.owner ?? host.hostname + '-' + host.port),
@@ -622,9 +623,9 @@ async function runCommand($: Api, args: string): Promise<string> {
       await save($, data)
       const warn = await syncPicker($, data)
       return (
-        'Ajoute : ' + ep.name + ' (' + url + ')\n' +
+        'Added: ' + ep.name + ' (' + url + ')\n' +
         ep.models.map((m) => '  ' + m.id + '  →  ' + m.alias + (m.description ? '  · ' + m.description : '')).join('\n') +
-        '\n\nBascule : /model (lignes « Local · ' + ep.name + ' »), /endpoint (menu) ou /model ' + (ep.models[0]?.alias ?? '<alias>') +
+        '\n\nSwitch: /model ("Local · ' + ep.name + '" rows), /endpoint (menu) or /model ' + (ep.models[0]?.alias ?? '<alias>') +
         (warn ? '\n⚠ ' + warn : '')
       )
     }
@@ -633,39 +634,39 @@ async function runCommand($: Api, args: string): Promise<string> {
     case 'rm':
     case 'delete': {
       const ep = find(tokens[0])
-      if (!ep) return 'Endpoint inconnu : ' + (tokens[0] ?? '(nom manquant)')
+      if (!ep) return 'Unknown endpoint: ' + (tokens[0] ?? '(name missing)')
       data.endpoints = data.endpoints.filter((e) => e !== ep)
       await save($, data)
       const warn = await syncPicker($, data)
-      const back = await fallbackIfActive($, ep.models, 'endpoint ' + ep.name + ' supprime')
-      return 'Supprime : ' + ep.name + (back ? ' (retour sur ' + (lastClaude ?? 'le modele par defaut') + ')' : '') + (warn ? '\n⚠ ' + warn : '')
+      const back = await fallbackIfActive($, ep.models, 'endpoint ' + ep.name + ' removed')
+      return 'Removed: ' + ep.name + (back ? ' (back on ' + (lastClaude ?? 'the default model') + ')' : '') + (warn ? '\n⚠ ' + warn : '')
     }
 
     case 'enable':
     case 'disable': {
       const ep = find(tokens[0])
-      if (!ep) return 'Endpoint inconnu : ' + (tokens[0] ?? '(nom manquant)')
+      if (!ep) return 'Unknown endpoint: ' + (tokens[0] ?? '(name missing)')
       ep.enabled = sub === 'enable'
       if (ep.enabled) await refreshOne($, ep)
       await save($, data)
       const warn = await syncPicker($, data)
-      const back = ep.enabled ? false : await fallbackIfActive($, ep.models, 'endpoint ' + ep.name + ' desactive')
-      return (ep.enabled ? 'Active : ' : 'Desactive : ') + ep.name + (back ? ' (retour sur ' + (lastClaude ?? 'le modele par defaut') + ')' : '') + (warn ? '\n⚠ ' + warn : '')
+      const back = ep.enabled ? false : await fallbackIfActive($, ep.models, 'endpoint ' + ep.name + ' disabled')
+      return (ep.enabled ? 'Enabled: ' : 'Disabled: ') + ep.name + (back ? ' (back on ' + (lastClaude ?? 'the default model') + ')' : '') + (warn ? '\n⚠ ' + warn : '')
     }
 
     case 'refresh':
     case 'reload': {
-      if (tokens[0] && !find(tokens[0])) return 'Endpoint inconnu : ' + tokens[0]
+      if (tokens[0] && !find(tokens[0])) return 'Unknown endpoint: ' + tokens[0]
       const r = await refreshAll($, tokens[0] ? find(tokens[0])?.name : undefined)
       const d = await load($)
       await syncPicker($, d)
-      return (r.failed.length ? '⚠ Echec : ' + r.failed.join(', ') + '\n\n' : '') + render(d, '', now)
+      return (r.failed.length ? '⚠ Failed: ' + r.failed.join(', ') + '\n\n' : '') + render(d, '', now)
     }
 
     case 'use':
     case 'switch': {
       const want = (tokens[0] ?? '').toLowerCase()
-      if (!want) return 'Usage : /endpoint use <nom|alias>   (ou /endpoint use claude)'
+      if (!want) return 'Usage: /endpoint use <name|alias>   (or /endpoint use claude)'
       let model: string | undefined
       if (want === 'claude' || want === 'default' || want === 'off') model = 'default'
       else {
@@ -682,30 +683,30 @@ async function runCommand($: Api, args: string): Promise<string> {
           }
         }
       }
-      if (!model) return 'Aucun modele local actif ne correspond a « ' + want + ' ». /endpoint list'
-      // Soumis comme si tu avais tape /model <alias> : file d'attente, execute quand la session est libre
+      if (!model) return 'No active local model matches "' + want + '". /endpoint list'
+      // Runs as if you had typed /model <alias>, once the session is idle
       switchModel($, model)
-      return 'Bascule demandee : /model ' + model
+      return 'Switch requested: /model ' + model
     }
 
     case 'tools': {
-      if (!toolStats) return 'Aucune requete vue pour le moment : envoie un message, puis relance /endpoint tools.'
+      if (!toolStats) return 'No request seen yet: send a message, then run /endpoint tools again.'
       const tok = (c: number) => Math.round(c / charsPerToken)
       const rows = Object.entries(toolStats.perServer).sort((a, b) => b[1].chars - a[1].chars)
       const total = rows.reduce((n, [, r]) => n + r.chars, 0)
       const mode = data.prefs.mcpTools ?? 'auto'
       const lines = [
-        'Contexte de la derniere requete (modele ' + toolStats.model + ', ~' + charsPerToken.toFixed(1) + ' car./token) :',
-        '  prompt systeme : ~' + tok(toolStats.systemChars) + ' tokens',
-        '  messages       : ~' + tok(toolStats.messagesChars) + ' tokens',
-        '  outils         : ~' + tok(total) + ' tokens, dont :',
+        'Context of the last request (model ' + toolStats.model + ', ~' + charsPerToken.toFixed(1) + ' chars/token):',
+        '  system prompt : ~' + tok(toolStats.systemChars) + ' tokens',
+        '  messages      : ~' + tok(toolStats.messagesChars) + ' tokens',
+        '  tools         : ~' + tok(total) + ' tokens, of which:',
       ]
       for (const [name, r] of rows.slice(0, 25)) {
-        lines.push('     ' + String(tok(r.chars)).padStart(7) + ' tokens  ' + name + '  (' + r.count + ' outils)')
+        lines.push('     ' + String(tok(r.chars)).padStart(7) + ' tokens  ' + name + '  (' + r.count + ' tools)')
       }
-      lines.push('', 'Envoi aux modeles locaux : /endpoint set tools ' + mode + '  (auto = tous les outils MCP si la fenetre >= 200k, sinon aucun)')
-      lines.push('Pour n\'en garder que certains : /endpoint set tools mcp__gmod|mcp__foretrex   (regex sur le nom complet)')
-      lines.push('Detail cote Claude Code : /context')
+      lines.push('', 'Sent to local models: /endpoint set tools ' + mode + '  (auto = all MCP tools if the window is >= 200k, none otherwise)')
+      lines.push('To keep only some: /endpoint set tools mcp__server1|mcp__server2   (regex on the full tool name)')
+      lines.push('Claude Code\'s own breakdown: /context')
       return lines.join('\n')
     }
 
@@ -715,51 +716,51 @@ async function runCommand($: Api, args: string): Promise<string> {
       if (key === 'background' && (val === 'on' || val === 'off')) {
         data.prefs.captureBackground = val === 'on'
         await save($, data)
-        return 'Requetes annexes sur le modele local : ' + val
+        return 'Side requests on the local model: ' + val
       }
       if (key === 'websearch' && val) {
         data.prefs.webSearchModel = val
         await save($, data)
-        return 'Modele de recherche web : ' + val
+        return 'Web search model: ' + val
       }
       if (key === 'ctx' && val) {
         const ep = find(val)
-        if (!ep) return 'Endpoint inconnu : ' + val
+        if (!ep) return 'Unknown endpoint: ' + val
         const raw = (tokens[2] ?? '').toLowerCase()
         const n = raw === 'auto' ? 0 : Math.round(parseFloat(raw) * (raw.endsWith('k') ? 1000 : raw.endsWith('m') ? 1_000_000 : 1))
-        if (raw !== 'auto' && !(n >= 4000)) return 'Usage : /endpoint set ctx <nom> <tokens|64k|auto>'
+        if (raw !== 'auto' && !(n >= 4000)) return 'Usage: /endpoint set ctx <name> <tokens|64k|auto>'
         ep.ctxOverride = n || undefined
         await refreshOne($, ep)
-        // refreshOne ne reapplique les modeles que s'ils ont ete relus : on force
+        // refreshOne only reapplies models when they were re-read: force it
         const res = await fetchModels($, ep)
         if (res.raws) applyModels(ep, res.raws)
         else for (const mm of ep.models) mm.ctx = ep.ctxOverride ?? mm.ctx
         appliedCtx = undefined
         await save($, data)
         await syncPicker($, data)
-        return ep.name + ' : fenetre de contexte ' + (ep.ctxOverride ? fmtCtx(ep.ctxOverride) + ' (forcee)' : 'lue sur le serveur')
+        return ep.name + ': context window ' + (ep.ctxOverride ? fmtCtx(ep.ctxOverride) + ' (forced)' : 'read from the server')
       }
       if (key === 'tools' && val) {
         data.prefs.mcpTools = tokens.slice(1).join(' ')
         await save($, data)
-        return 'Outils MCP envoyes aux modeles locaux : ' + data.prefs.mcpTools
+        return 'MCP tools sent to local models: ' + data.prefs.mcpTools
       }
       if (key === 'picker' && (val === 'on' || val === 'off')) {
         data.prefs.picker = val === 'on'
         await save($, data)
         const warn = await syncPicker($, data)
-        return (val === 'on' ? 'Lignes « Local » ajoutees a /model (settings.json).' : 'Lignes « Local » retirees de /model et de settings.json : plus rien n\'y est ecrit.') + (warn ? '\n⚠ ' + warn : '')
+        return (val === 'on' ? '"Local" rows added to /model (settings.json).' : '"Local" rows removed from /model and settings.json: nothing is written there anymore.') + (warn ? '\n⚠ ' + warn : '')
       }
       if (key === 'debug' && (val === 'on' || val === 'off')) {
         data.prefs.debug = val === 'on'
         await save($, data)
-        return 'Journal de routage ' + val + ' : ' + (await configDir($)) + '/switchyard-debug.log'
+        return 'Routing log ' + val + ': ' + (await configDir($)) + '/switchyard-debug.log'
       }
-      return 'Usage : /endpoint set background on|off  |  set websearch <modele claude>  |  set tools auto|all|none|<regex>  |  set ctx <nom> <tokens|auto>  |  set picker on|off  |  set debug on|off'
+      return 'Usage: /endpoint set background on|off  |  set websearch <claude model>  |  set tools auto|all|none|<regex>  |  set ctx <nom> <tokens|auto>  |  set picker on|off  |  set debug on|off'
     }
 
     default:
-      return 'Sous-commande inconnue : ' + sub + '\n\n' + HELP
+      return 'Unknown subcommand: ' + sub + '\n\n' + HELP
   }
 }
 
@@ -770,33 +771,33 @@ export const register: Register = (on) => {
     try {
       await $.command.register({
         name: 'endpoint',
-        description: 'Modeles locaux : ajouter, lister, basculer, desactiver des endpoints LLM',
+        description: 'Local models: add, list, switch and disable LLM endpoints',
         argumentHint: '[add|list|use|enable|disable|remove|refresh|tools|set|help]',
         aliases: ['endpoints'],
         immediate: true,
       })
     } catch {
-      /* nom deja pris : le mod reste utilisable via /model */
+      /* name already taken: the mod stays usable through /model */
     }
     try {
       const m = await $.session.model()
       if (m && !m.startsWith(PREFIX)) lastClaude = m
     } catch {
-      /* modele pas encore connu */
+      /* model not known yet */
     }
     $.clock.after(300, () => {
       refreshAll($)
         .then(async (r) => {
-          if (r.failed.length) $.ui.toast('switchyard : ' + r.failed.join(', '))
+          if (r.failed.length) $.ui.toast('switchyard: ' + r.failed.join(', '))
           try {
             await syncPicker($, await load($))
           } catch {
-            /* sans importance */
+            /* not important */
           }
           try {
             await syncEnv($, await $.session.model())
           } catch {
-            /* modele pas encore connu */
+            /* model not known yet */
           }
         })
         .catch(() => {})
@@ -807,9 +808,9 @@ export const register: Register = (on) => {
     return next(e)
   })
 
-  // Claude Code ne laisse pas un mod ajouter de lignes au selecteur /model : on les propose dans la completion de la saisie.
-  //   /mo ou /model          -> une ligne « /model <alias> » par modele local
-  //   /model loc, /model qw  -> les alias qui contiennent ce debut
+  // Complements the /model rows: typing in the prompt box suggests the local models.
+  //   /mo or /model          -> one "/model <alias>" row per local model
+  //   /model loc, /model qw  -> the aliases that contain what was typed
   on('prompt.autocomplete', async ($, e, next) => {
     const base = await next(e)
     const before = e.text.slice(0, e.cursor)
@@ -831,7 +832,7 @@ export const register: Register = (on) => {
     return { suggestions: [...base.suggestions, ...mine] }
   })
 
-  // Le panneau du menu, a la maniere de /plugin : une liste, un detail par serveur, un retour
+  // The menu pane, modelled on /plugin: a list, a detail view per server, a way back
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Input } = $.ui.resolve(e)
     const st = await read($, menu)
@@ -841,16 +842,16 @@ export const register: Register = (on) => {
     try {
       current = await $.session.model()
     } catch {
-      /* sans importance */
+      /* not important */
     }
     const go = (patch: Partial<Menu>) => update($, menu, (m): Menu => ({ ...m, ...patch }))
-    // Une action : on l'execute, on garde sa reponse, on redessine
+    // An action: run it, keep its answer, redraw
     const act = (fn: () => Promise<string | void>, patch: Partial<Menu> = {}) => async () => {
       let msg = ''
       try {
         msg = String((await fn()) ?? '')
       } catch (err: any) {
-        msg = 'Erreur : ' + String(err?.message ?? err)
+        msg = 'Error: ' + String(err?.message ?? err)
       }
       msg = msg.split('\n').slice(0, 4).join('\n')
       await update($, menu, (m): Menu => ({ ...m, msg, confirm: '', tick: m.tick + 1, ...patch }))
@@ -858,21 +859,21 @@ export const register: Register = (on) => {
     const age = (t?: number) => (t ? Math.max(0, Math.round((now - t) / 1000)) + ' s' : '?')
     const note = st.msg ? (
       <Box marginTop={1}>
-        <Text color={/^(Erreur|⚠)/.test(st.msg) ? 'error' : 'success'}>{st.msg}</Text>
+        <Text color={/^(Error|⚠)/.test(st.msg) ? 'error' : 'success'}>{st.msg}</Text>
       </Box>
     ) : null
 
-    // Ajout : un champ, comme une saisie de /plugin
+    // Add: one field, like a /plugin prompt
     if (st.mode === 'add') {
       return (
         <Box flexDirection="column">
-          <Text bold color="claude">Ajouter un serveur</Text>
-          <Text dimColor>URL du serveur, puis nom et clé en option : http://hôte:port [nom] [--key CLÉ]</Text>
+          <Text bold color="claude">Add a server</Text>
+          <Text dimColor>Server URL, then optional name and key: http://host:port [name] [--key KEY]</Text>
           <Input
             key="add-url"
             label="URL"
             placeholder="http://localhost:8080"
-            submitLabel="ajouter"
+            submitLabel="add"
             autoFocus
             onSubmit={(v) => {
               if (!v.trim()) return
@@ -880,13 +881,13 @@ export const register: Register = (on) => {
             }}
           />
           <Box marginTop={1}>
-            <Button key="back" label="← Retour" hotkey="b" onPress={() => go({ mode: 'list', msg: '' })} />
+            <Button key="back" label="← Back" hotkey="b" onPress={() => go({ mode: 'list', msg: '' })} />
           </Box>
         </Box>
       )
     }
 
-    // Detail d'un serveur : ses modeles (un appui = bascule) et ses actions
+    // A server's detail: its models (a press switches to one) and its actions
     const ep = data.endpoints.find((x) => x.name === st.sel)
     if (st.mode === 'detail' && ep) {
       return (
@@ -894,11 +895,11 @@ export const register: Register = (on) => {
           <Text>
             <Text color={ep.enabled ? 'success' : 'inactive'}>{ep.enabled ? '●' : '○'} </Text>
             <Text bold>{ep.name}</Text>
-            <Text dimColor>  {ep.url}  ·  lu il y a {age(ep.refreshedAt)}</Text>
+            <Text dimColor>  {ep.url}  ·  read {age(ep.refreshedAt)} ago</Text>
           </Text>
           {ep.error && <Text color="error">{ep.error}</Text>}
           <Box marginTop={1} flexDirection="column">
-            <Text dimColor>Modèles : Entrée pour basculer dessus</Text>
+            <Text dimColor>Models: press Enter to switch to one</Text>
             {ep.models.map((m) => (
               <Button key={'use:' + m.alias} onPress={act(() => runCommand($, 'use ' + m.alias))}>
                 <Text color="suggestion" bold>{m.alias === current ? '► ' : '  '}</Text>
@@ -907,82 +908,82 @@ export const register: Register = (on) => {
             ))}
           </Box>
           <Box marginTop={1} flexDirection="column">
-            <Button key={'toggle:' + ep.name} label={ep.enabled ? 'Désactiver' : 'Activer'} onPress={act(() => runCommand($, (ep.enabled ? 'disable ' : 'enable ') + ep.name))} />
-            <Button key={'refresh:' + ep.name} label="Rafraîchir" onPress={act(() => runCommand($, 'refresh ' + ep.name))} />
+            <Button key={'toggle:' + ep.name} label={ep.enabled ? 'Disable' : 'Enable'} onPress={act(() => runCommand($, (ep.enabled ? 'disable ' : 'enable ') + ep.name))} />
+            <Button key={'refresh:' + ep.name} label="Refresh" onPress={act(() => runCommand($, 'refresh ' + ep.name))} />
             {st.confirm === ep.name ? (
-              <Button key={'remove:' + ep.name} label="Confirmer la suppression" onPress={act(() => runCommand($, 'remove ' + ep.name), { mode: 'list', sel: '' })} />
+              <Button key={'remove:' + ep.name} label="Confirm removal" onPress={act(() => runCommand($, 'remove ' + ep.name), { mode: 'list', sel: '' })} />
             ) : (
-              <Button key={'remove:' + ep.name} label="Supprimer" onPress={() => go({ confirm: ep.name, msg: '' })} />
+              <Button key={'remove:' + ep.name} label="Remove" onPress={() => go({ confirm: ep.name, msg: '' })} />
             )}
-            <Button key="back" label="← Retour" hotkey="b" onPress={() => go({ mode: 'list', sel: '', msg: '', confirm: '' })} />
+            <Button key="back" label="← Back" hotkey="b" onPress={() => go({ mode: 'list', sel: '', msg: '', confirm: '' })} />
           </Box>
           {note}
         </Box>
       )
     }
 
-    // Liste des serveurs
+    // Server list
     return (
       <Box flexDirection="column">
         <Text>
-          <Text bold color="claude">Serveurs locaux</Text>
-          <Text dimColor>  ·  modèle actif : {current || '?'}</Text>
+          <Text bold color="claude">Local servers</Text>
+          <Text dimColor>  ·  active model: {current || '?'}</Text>
         </Text>
         {data.endpoints.length === 0 && (
           <Box marginTop={1}>
-            <Text dimColor>Aucun serveur pour l'instant.</Text>
+            <Text dimColor>No server yet.</Text>
           </Box>
         )}
         <Box marginTop={1} flexDirection="column">
           {data.endpoints.map((x) => (
             <Button key={'open:' + x.name} onPress={() => go({ mode: 'detail', sel: x.name, msg: '', confirm: '' })}>
               <Text color={x.enabled ? 'success' : 'inactive'}>{x.enabled ? '●' : '○'} </Text>
-              {x.name} <Text dimColor>{x.url} · {x.models.length} modèle{x.models.length > 1 ? 's' : ''}</Text>
-              {x.models.some((m) => m.alias === current) && <Text color="suggestion" bold> · actif</Text>}
+              {x.name} <Text dimColor>{x.url} · {x.models.length} model{x.models.length > 1 ? 's' : ''}</Text>
+              {x.models.some((m) => m.alias === current) && <Text color="suggestion" bold> · active</Text>}
             </Button>
           ))}
-          <Button key="add" label="+ Ajouter un serveur" hotkey="a" onPress={() => go({ mode: 'add', msg: '' })} />
+          <Button key="add" label="+ Add a server" hotkey="a" onPress={() => go({ mode: 'add', msg: '' })} />
         </Box>
         <Box marginTop={1} flexDirection="column">
-          <Button key="claude" label="Revenir sur Claude" hotkey="c" onPress={act(() => runCommand($, 'use claude'))} />
-          <Button key="refresh-all" label="Tout rafraîchir" hotkey="r" onPress={act(() => runCommand($, 'refresh'))} />
+          <Button key="claude" label="Back to Claude" hotkey="c" onPress={act(() => runCommand($, 'use claude'))} />
+          <Button key="refresh-all" label="Refresh all" hotkey="r" onPress={act(() => runCommand($, 'refresh'))} />
         </Box>
         {note}
         <Box marginTop={1}>
-          <Text dimColor>↑↓ naviguer · Entrée choisir · Échap fermer</Text>
+          <Text dimColor>↑↓ navigate · Enter select · Esc close</Text>
         </Box>
       </Box>
     )
   })
 
   on('command.run', { command: 'endpoint' }, async ($, e) => {
-    // /endpoint seul : le menu interactif (sans surface pour l'afficher, la liste en texte)
+    // Bare /endpoint: the interactive menu (with no surface to show it, the text list)
     if (!(e.args ?? '').trim()) {
       try {
         await update($, menu, (m): Menu => ({ ...m, mode: 'list', sel: '', msg: '', confirm: '', tick: m.tick + 1 }))
-        const opened = await $.ui.open({ id: PANE, title: 'Serveurs locaux', focus: true, closeOnEscape: true, rows: 16 })
-        if (opened.isPlaced) return { text: 'Menu ouvert (Échap pour le fermer). /endpoint help liste les sous-commandes.', isTextDisplayOnly: true }
+        const opened = await $.ui.open({ id: PANE, title: 'Local servers', focus: true, closeOnEscape: true, rows: 16 })
+        if (opened.isPlaced) return { text: 'Menu opened (Esc to close it). /endpoint help lists the subcommands.', isTextDisplayOnly: true }
       } catch {
-        /* pas de surface : on retombe sur la liste */
+        /* no surface: fall back to the list */
       }
     }
     let text: string
     try {
       text = await runCommand($, e.args ?? '')
     } catch (err: any) {
-      text = 'Erreur : ' + String(err?.message ?? err)
+      text = 'Error: ' + String(err?.message ?? err)
     }
     return { text, isTextDisplayOnly: true }
   })
 
-  // Un pas de tour = une requete modele : on cale l'environnement du moteur sur le modele actif
+  // One turn step = one model request: align the engine environment on the active model
   on('turn.step', async function* ($, e, next) {
     if (!e.agentId && !e.model.startsWith(PREFIX)) lastClaude = e.model
     if (!e.agentId) {
       try {
         await syncEnv($, e.model)
       } catch {
-        /* sans importance */
+        /* not important */
       }
     }
     const result = yield* next(e)
@@ -994,7 +995,7 @@ export const register: Register = (on) => {
     return result
   })
 
-  // Le coeur : seules les requetes d'inference du moteur dont le modele est local sont reecrites.
+  // The core: only the engine's inference requests whose model is local are rewritten.
   on('http.fetch', async ($, e, next) => {
     if (next.origin.plugin !== 'engine') return next(e)
     let path: string
@@ -1010,7 +1011,7 @@ export const register: Register = (on) => {
 
     const data = await load($)
 
-    // Verification d'existence d'un modele : on repond pour les alias locaux
+    // Model existence check: answer for local aliases
     if (modelGet) {
       const id = decodeURIComponent(modelGet[1] ?? '')
       const t = findTarget(data, id)
@@ -1032,7 +1033,7 @@ export const register: Register = (on) => {
       const perServer: Record<string, { count: number; chars: number }> = {}
       for (const t of body.tools) {
         const name = String(t?.name ?? '')
-        const key = name.startsWith('mcp__') ? (name.split('__')[1] ?? '?') : '(outils integres)'
+        const key = name.startsWith('mcp__') ? (name.split('__')[1] ?? '?') : '(built-in tools)'
         const row = (perServer[key] ??= { count: 0, chars: 0 })
         row.count++
         row.chars += JSON.stringify(t).length
@@ -1061,13 +1062,13 @@ export const register: Register = (on) => {
     }
 
     if (!target) {
-      // Alias local mais endpoint supprime ou desactive : on repond ici, rien ne part vers Anthropic
+      // Local alias but the endpoint was removed or disabled: answer here, nothing goes to Anthropic
       if (asked.startsWith(PREFIX)) {
         return done('refused', {
-          value: jsonAnswer(404, apiError('not_found_error', 'Modele local « ' + asked + ' » introuvable ou endpoint desactive (/endpoint list).')),
+          value: jsonAnswer(404, apiError('not_found_error', 'Local model "' + asked + '" not found or endpoint disabled (/endpoint list).')),
         })
       }
-      // Requete annexe d'une session locale (titre, resume, sous-agent Haiku...) : elle suit le modele local
+      // Side request of a local session (title, summary, Haiku subagent...): it follows the local model
       if (!data.prefs.captureBackground || needsClaude) return done('claude', next(e))
       let current = ''
       try {
@@ -1078,7 +1079,7 @@ export const register: Register = (on) => {
       target = findTarget(data, current)
       if (!target) return done('claude', next(e))
     } else if (needsClaude) {
-      // Recherche web serveur, verdict de securite : executes par un modele Claude avec le login claude.ai
+      // Server-side web search, security verdict: run by a Claude model with the claude.ai login
       body.model = hasServerSearch ? data.prefs.webSearchModel : GUARD_MODEL
       return done('claude-swap', next({ ...e, init: { ...e.init, body: JSON.stringify(body) } }))
     }
@@ -1090,14 +1091,14 @@ export const register: Register = (on) => {
 
     if (isCount) return { value: jsonAnswer(200, { input_tokens: converted.est }) }
 
-    // Trop long pour la fenetre du serveur : meme message que l'API, le moteur compacte alors la conversation
+    // Too long for the server's window: same message as the API, so the engine compacts the conversation
     if (m.ctx && converted.est + 512 > m.ctx) {
       return done('too-long', {
         value: jsonAnswer(400, apiError('invalid_request_error', 'prompt is too long: ' + converted.est + ' tokens > ' + m.ctx + ' maximum')),
       })
     }
 
-    // En-tetes neufs : aucun identifiant de session ni jeton OAuth ne part vers le serveur local
+    // Fresh headers: no session identifier or OAuth token goes to the local server
     const headers: Record<string, string> = {
       'content-type': 'application/json',
       'anthropic-version': '2023-06-01',
@@ -1113,11 +1114,11 @@ export const register: Register = (on) => {
       init: { ...e.init, headers, body: JSON.stringify(converted.body), compress: undefined },
     }))
   }).catch(($, e, next) => {
-    // En cas de panne du hook, une requete a destination d'un modele local ne doit pas partir chez Anthropic
+    // If the hook fails, a request meant for a local model must not go to Anthropic
     if (next.called) return next(e)
     const raw = typeof e.init?.body === 'string' ? e.init.body : ''
     if (raw.includes('"model":"' + PREFIX)) {
-      return { value: jsonAnswer(502, apiError('api_error', 'switchyard : le routage a echoue, requete non envoyee.')) }
+      return { value: jsonAnswer(502, apiError('api_error', 'switchyard: routing failed, request not sent.')) }
     }
     return next(e)
   })
