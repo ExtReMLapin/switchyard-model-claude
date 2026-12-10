@@ -8,5 +8,6 @@
     "llama.cpp",
     "vllm",
     "model-picker"
-  ]
+  ],
+  "types": "./types/index.d.ts"
 }

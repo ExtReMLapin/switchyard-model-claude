@@ -1,9 +1,10 @@
 # switchyard-model-claude
 
-Installation : `/plugin install switchyard-model-claude --marketplace ExtReMLapin/switchyard-model-claude`
+Install: `/plugin install switchyard-model-claude --marketplace ExtReMLapin/switchyard-model-claude`
 
-Mod Claude Code qui aiguille la session vers un serveur LLM local (llama.cpp, vLLM, API Anthropic `/v1/messages`), en direct depuis `/model`. La voix et la recherche web restent sur ton compte Claude.
+**Switch Claude Code to a local LLM server, live, from `/model`.**
+A Claude Code mod for llama.cpp, vLLM or any server that speaks the Anthropic `/v1/messages` API. Voice and web search stay on your Claude account.
 
-`/endpoint add <url>` lit les modèles du serveur ; ils apparaissent dans `/model`. `/endpoint help` liste le reste.
+Type `/endpoint` for the menu: add a server by URL and its models appear in `/model`. `/endpoint help` lists the text commands.
 
 MIT
