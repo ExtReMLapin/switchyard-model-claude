@@ -259,7 +259,7 @@ function applyModels(ep: Endpoint, raws: RawModel[]): void {
   }))
 }
 
-// ---------------------------------------------------------------- picker /model
+// ---------------------------------------------------------------- environnement
 
 async function configDir($: Api): Promise<string> {
   const custom = await $.env.get('CLAUDE_CONFIG_DIR')
@@ -268,31 +268,9 @@ async function configDir($: Api): Promise<string> {
   return home + '/.claude'
 }
 
-// Les lignes « Local » du picker /model sont ajoutees a la volee aux reglages que lit le moteur (hook settings.read) :
-// rien n'est ecrit dans settings.json, et elles disparaissent d'elles-memes quand le mod est decharge.
-function pickerRows(data: Stored): { model: string; label: string; description: string }[] {
-  return data.endpoints
-    .filter((e) => e.enabled)
-    .flatMap((ep) => ep.models.map((m) => ({ model: m.alias, label: m.label, description: m.description })))
-}
-
-function withPicker(settings: Readonly<Record<string, unknown>>, data: Stored): Readonly<Record<string, unknown>> {
-  const rows = pickerRows(data)
-  if (!rows.length) return settings
-  const mp: any = settings.modelPicker && typeof settings.modelPicker === 'object' ? settings.modelPicker : {}
-  const kept = (Array.isArray(mp.options) ? mp.options : []).filter(
-    (o: any) => !(typeof o?.model === 'string' && o.model.startsWith(PREFIX)),
-  )
-  return { ...settings, modelPicker: { ...mp, options: [...kept, ...rows] } }
-}
-
-// Demande au moteur de relire ses reglages pour qu'il revoie nos lignes (aucune ecriture)
-async function syncPicker($: Api, _data?: Stored): Promise<string | undefined> {
-  try {
-    await $.settings.read()
-  } catch {
-    /* sans importance : le picker se mettra a jour a la prochaine lecture */
-  }
+// Claude Code ne lit modelPicker que dans les reglages (utilisateur, geres, --settings), jamais depuis un mod :
+// les modeles locaux se choisissent dans /endpoint, ou en tapant /model <alias>. Rien n'est ecrit dans settings.json.
+async function syncPicker(_$: Api, _data?: Stored): Promise<string | undefined> {
   return undefined
 }
 
@@ -493,7 +471,7 @@ const HELP = [
   '  /endpoint set ctx <nom> <64k|auto>      force la fenetre de contexte d un serveur (l autocompactage s y cale)',
   '  /endpoint set tools auto|all|none|REGEX outils MCP envoyes au modele local (auto : tous si fenetre >= 200k, aucun sinon)',
   '',
-  'Les modeles apparaissent aussi dans /model (appuie sur « s » pour une bascule limitee a la session).',
+  'Les modeles ne figurent pas dans la liste de /model (Claude Code ne la lit que dans settings.json) : choisis-les ici, ou tape /model <alias>.',
 ].join('\n')
 
 function normalizeUrl(s: string): string | undefined {
@@ -599,7 +577,7 @@ async function runCommand($: Api, args: string): Promise<string> {
       return (
         'Ajoute : ' + ep.name + ' (' + url + ')\n' +
         ep.models.map((m) => '  ' + m.id + '  →  ' + m.alias + (m.description ? '  · ' + m.description : '')).join('\n') +
-        '\n\nBascule : /endpoint use ' + ep.name + '  ou /model (lignes « Local · ' + ep.name + ' »).' +
+        '\n\nBascule : /endpoint (menu) ou /model ' + (ep.models[0]?.alias ?? '<alias>') +
         (warn ? '\n⚠ ' + warn : '')
       )
     }
@@ -772,14 +750,6 @@ export const register: Register = (on) => {
     return next(e)
   })
 
-  // Le picker /model lit les reglages fusionnes : on y ajoute nos lignes, sans rien ecrire sur le disque
-  on('settings.read', async ($, e, next) => {
-    const r = await next(e)
-    if (r.value === undefined) return r
-    if (e.source && e.source !== 'user') return r
-    return { value: withPicker(r.value, await load($)) }
-  })
-
   // Le panneau du menu, a la maniere de /plugin : une liste, un detail par serveur, un retour
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Input } = $.ui.resolve(e)
@@ -807,7 +777,7 @@ export const register: Register = (on) => {
     const age = (t?: number) => (t ? Math.max(0, Math.round((now - t) / 1000)) + ' s' : '?')
     const note = st.msg ? (
       <Box marginTop={1}>
-        <Text>{st.msg}</Text>
+        <Text color={/^(Erreur|⚠)/.test(st.msg) ? 'error' : 'success'}>{st.msg}</Text>
       </Box>
     ) : null
 
@@ -815,7 +785,7 @@ export const register: Register = (on) => {
     if (st.mode === 'add') {
       return (
         <Box flexDirection="column">
-          <Text bold>Ajouter un serveur</Text>
+          <Text bold color="claude">Ajouter un serveur</Text>
           <Text dimColor>URL du serveur, puis nom et clé en option : http://hôte:port [nom] [--key CLÉ]</Text>
           <Input
             key="add-url"
@@ -841,16 +811,16 @@ export const register: Register = (on) => {
       return (
         <Box flexDirection="column">
           <Text>
-            <Text color={ep.enabled ? 'green' : undefined} dimColor={!ep.enabled}>{ep.enabled ? '●' : '○'} </Text>
+            <Text color={ep.enabled ? 'success' : 'inactive'}>{ep.enabled ? '●' : '○'} </Text>
             <Text bold>{ep.name}</Text>
             <Text dimColor>  {ep.url}  ·  lu il y a {age(ep.refreshedAt)}</Text>
           </Text>
-          {ep.error && <Text color="red">{ep.error}</Text>}
+          {ep.error && <Text color="error">{ep.error}</Text>}
           <Box marginTop={1} flexDirection="column">
             <Text dimColor>Modèles : Entrée pour basculer dessus</Text>
             {ep.models.map((m) => (
               <Button key={'use:' + m.alias} onPress={act(() => runCommand($, 'use ' + m.alias))}>
-                {m.alias === current ? '► ' : '  '}
+                <Text color="suggestion" bold>{m.alias === current ? '► ' : '  '}</Text>
                 {m.id} <Text dimColor>· {m.description}</Text>
               </Button>
             ))}
@@ -874,7 +844,7 @@ export const register: Register = (on) => {
     return (
       <Box flexDirection="column">
         <Text>
-          <Text bold>Serveurs locaux</Text>
+          <Text bold color="claude">Serveurs locaux</Text>
           <Text dimColor>  ·  modèle actif : {current || '?'}</Text>
         </Text>
         {data.endpoints.length === 0 && (
@@ -885,8 +855,9 @@ export const register: Register = (on) => {
         <Box marginTop={1} flexDirection="column">
           {data.endpoints.map((x) => (
             <Button key={'open:' + x.name} onPress={() => go({ mode: 'detail', sel: x.name, msg: '', confirm: '' })}>
-              <Text color={x.enabled ? 'green' : undefined} dimColor={!x.enabled}>{x.enabled ? '●' : '○'} </Text>
-              {x.name} <Text dimColor>{x.url} · {x.models.length} modèle{x.models.length > 1 ? 's' : ''}{x.models.some((m) => m.alias === current) ? ' · actif' : ''}</Text>
+              <Text color={x.enabled ? 'success' : 'inactive'}>{x.enabled ? '●' : '○'} </Text>
+              {x.name} <Text dimColor>{x.url} · {x.models.length} modèle{x.models.length > 1 ? 's' : ''}</Text>
+              {x.models.some((m) => m.alias === current) && <Text color="suggestion" bold> · actif</Text>}
             </Button>
           ))}
           <Button key="add" label="+ Ajouter un serveur" hotkey="a" onPress={() => go({ mode: 'add', msg: '' })} />
@@ -908,7 +879,7 @@ export const register: Register = (on) => {
     if (!(e.args ?? '').trim()) {
       try {
         await update($, menu, (m): Menu => ({ ...m, mode: 'list', sel: '', msg: '', confirm: '', tick: m.tick + 1 }))
-        const opened = await $.ui.open({ id: PANE, title: 'Serveurs locaux', focus: true, closeOnEscape: true, placement: 'full' })
+        const opened = await $.ui.open({ id: PANE, title: 'Serveurs locaux', focus: true, closeOnEscape: true, rows: 16 })
         if (opened.isPlaced) return { text: 'Menu ouvert (Échap pour le fermer). /endpoint help liste les sous-commandes.', isTextDisplayOnly: true }
       } catch {
         /* pas de surface : on retombe sur la liste */
