@@ -750,6 +750,30 @@ export const register: Register = (on) => {
     return next(e)
   })
 
+  // Claude Code ne laisse pas un mod ajouter de lignes au selecteur /model : on les propose dans la completion de la saisie.
+  //   /mo ou /model          -> une ligne « /model <alias> » par modele local
+  //   /model loc, /model qw  -> les alias qui contiennent ce debut
+  on('prompt.autocomplete', async ($, e, next) => {
+    const base = await next(e)
+    const before = e.text.slice(0, e.cursor)
+    const tok = e.token.toLowerCase()
+    const asCommand = e.start === 0 && tok.length >= 2 && '/model'.startsWith(tok)
+    const asArgument = e.start > 0 && /^\/model\s+\S*$/.test(before)
+    if (!asCommand && !asArgument) return base
+    const data = await load($)
+    const mine = data.endpoints
+      .filter((x) => x.enabled)
+      .flatMap((ep) => ep.models.map((m) => ({ ep, m })))
+      .filter(({ m }) => asCommand || m.alias.includes(tok) || m.id.toLowerCase().includes(tok))
+      .slice(0, 8)
+      .map(({ ep, m }) => ({
+        text: asCommand ? '/model ' + m.alias : m.alias,
+        label: asCommand ? '/model ' + m.alias : m.alias,
+        description: 'Local · ' + ep.name + ' · ' + m.description,
+      }))
+    return { suggestions: [...base.suggestions, ...mine] }
+  })
+
   // Le panneau du menu, a la maniere de /plugin : une liste, un detail par serveur, un retour
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Input } = $.ui.resolve(e)
