@@ -20,8 +20,8 @@ type Api = any
 const PANE = 'endpoints'
 const menu = atom(
   { plugin: 'switchyard-model-claude', key: 'menu' } as const,
-  { mode: 'list', msg: '', confirm: '', tick: 0 } satisfies Menu,
-  { shape: 'menu-1' },
+  { mode: 'list', sel: '', msg: '', confirm: '', tick: 0 } satisfies Menu,
+  { shape: 'menu-2' },
 )
 
 type ModelInfo = {
@@ -780,7 +780,7 @@ export const register: Register = (on) => {
     return { value: withPicker(r.value, await load($)) }
   })
 
-  // Le panneau du menu : serveurs, modeles, actions, saisie d'une URL
+  // Le panneau du menu, a la maniere de /plugin : une liste, un detail par serveur, un retour
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Input } = $.ui.resolve(e)
     const st = await read($, menu)
@@ -792,8 +792,9 @@ export const register: Register = (on) => {
     } catch {
       /* sans importance */
     }
+    const go = (patch: Partial<Menu>) => update($, menu, (m): Menu => ({ ...m, ...patch }))
     // Une action : on l'execute, on garde sa reponse, on redessine
-    const act = (fn: () => Promise<string | void>, mode: Menu['mode'] = 'list') => async () => {
+    const act = (fn: () => Promise<string | void>, patch: Partial<Menu> = {}) => async () => {
       let msg = ''
       try {
         msg = String((await fn()) ?? '')
@@ -801,10 +802,16 @@ export const register: Register = (on) => {
         msg = 'Erreur : ' + String(err?.message ?? err)
       }
       msg = msg.split('\n').slice(0, 4).join('\n')
-      await update($, menu, (m): Menu => ({ ...m, mode, msg, confirm: '', tick: m.tick + 1 }))
+      await update($, menu, (m): Menu => ({ ...m, msg, confirm: '', tick: m.tick + 1, ...patch }))
     }
     const age = (t?: number) => (t ? Math.max(0, Math.round((now - t) / 1000)) + ' s' : '?')
+    const note = st.msg ? (
+      <Box marginTop={1}>
+        <Text>{st.msg}</Text>
+      </Box>
+    ) : null
 
+    // Ajout : un champ, comme une saisie de /plugin
     if (st.mode === 'add') {
       return (
         <Box flexDirection="column">
@@ -818,61 +825,80 @@ export const register: Register = (on) => {
             autoFocus
             onSubmit={(v) => {
               if (!v.trim()) return
-              return act(() => runCommand($, 'add ' + v.trim()))()
+              return act(() => runCommand($, 'add ' + v.trim()), { mode: 'list' })()
             }}
           />
-          <Button key="add-cancel" label="Annuler" hotkey="x" onPress={() => update($, menu, (m): Menu => ({ ...m, mode: 'list', msg: '' }))} />
+          <Box marginTop={1}>
+            <Button key="back" label="← Retour" hotkey="b" onPress={() => go({ mode: 'list', msg: '' })} />
+          </Box>
         </Box>
       )
     }
 
-    return (
-      <Box flexDirection="column">
-        <Text>
-          <Text bold>Serveurs locaux</Text>
-          <Text dimColor>  ·  modèle actif : {current || '?'}</Text>
-        </Text>
-        {data.endpoints.length === 0 && <Text dimColor>Aucun serveur. Appuie sur « a » pour en ajouter un.</Text>}
-        {data.endpoints.map((ep) => (
-          <Box key={ep.name} flexDirection="column" marginTop={1}>
-            <Text>
-              <Text color={ep.enabled ? 'green' : undefined} dimColor={!ep.enabled}>{ep.enabled ? '●' : '○'} </Text>
-              <Text bold>{ep.name}</Text>
-              <Text dimColor>  {ep.url}  ·  lu il y a {age(ep.refreshedAt)}</Text>
-            </Text>
-            {ep.error && <Text color="red">  {ep.error}</Text>}
+    // Detail d'un serveur : ses modeles (un appui = bascule) et ses actions
+    const ep = data.endpoints.find((x) => x.name === st.sel)
+    if (st.mode === 'detail' && ep) {
+      return (
+        <Box flexDirection="column">
+          <Text>
+            <Text color={ep.enabled ? 'green' : undefined} dimColor={!ep.enabled}>{ep.enabled ? '●' : '○'} </Text>
+            <Text bold>{ep.name}</Text>
+            <Text dimColor>  {ep.url}  ·  lu il y a {age(ep.refreshedAt)}</Text>
+          </Text>
+          {ep.error && <Text color="red">{ep.error}</Text>}
+          <Box marginTop={1} flexDirection="column">
+            <Text dimColor>Modèles : Entrée pour basculer dessus</Text>
             {ep.models.map((m) => (
               <Button key={'use:' + m.alias} onPress={act(() => runCommand($, 'use ' + m.alias))}>
                 {m.alias === current ? '► ' : '  '}
                 {m.id} <Text dimColor>· {m.description}</Text>
               </Button>
             ))}
-            <Box>
-              <Button key={'toggle:' + ep.name} label={ep.enabled ? 'Désactiver' : 'Activer'} onPress={act(() => runCommand($, (ep.enabled ? 'disable ' : 'enable ') + ep.name))} />
-              <Text> </Text>
-              <Button key={'refresh:' + ep.name} label="Rafraîchir" onPress={act(() => runCommand($, 'refresh ' + ep.name))} />
-              <Text> </Text>
-              {st.confirm === ep.name ? (
-                <Button key={'remove:' + ep.name} label="Confirmer la suppression" onPress={act(() => runCommand($, 'remove ' + ep.name))} />
-              ) : (
-                <Button key={'remove:' + ep.name} label="Supprimer" onPress={() => update($, menu, (m): Menu => ({ ...m, confirm: ep.name, msg: '' }))} />
-              )}
-            </Box>
           </Box>
-        ))}
-        {st.msg ? (
+          <Box marginTop={1} flexDirection="column">
+            <Button key={'toggle:' + ep.name} label={ep.enabled ? 'Désactiver' : 'Activer'} onPress={act(() => runCommand($, (ep.enabled ? 'disable ' : 'enable ') + ep.name))} />
+            <Button key={'refresh:' + ep.name} label="Rafraîchir" onPress={act(() => runCommand($, 'refresh ' + ep.name))} />
+            {st.confirm === ep.name ? (
+              <Button key={'remove:' + ep.name} label="Confirmer la suppression" onPress={act(() => runCommand($, 'remove ' + ep.name), { mode: 'list', sel: '' })} />
+            ) : (
+              <Button key={'remove:' + ep.name} label="Supprimer" onPress={() => go({ confirm: ep.name, msg: '' })} />
+            )}
+            <Button key="back" label="← Retour" hotkey="b" onPress={() => go({ mode: 'list', sel: '', msg: '', confirm: '' })} />
+          </Box>
+          {note}
+        </Box>
+      )
+    }
+
+    // Liste des serveurs
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text bold>Serveurs locaux</Text>
+          <Text dimColor>  ·  modèle actif : {current || '?'}</Text>
+        </Text>
+        {data.endpoints.length === 0 && (
           <Box marginTop={1}>
-            <Text>{st.msg}</Text>
+            <Text dimColor>Aucun serveur pour l'instant.</Text>
           </Box>
-        ) : null}
-        <Box marginTop={1}>
-          <Button key="add" label="Ajouter un serveur" hotkey="a" onPress={() => update($, menu, (m): Menu => ({ ...m, mode: 'add', msg: '' }))} />
-          <Text> </Text>
+        )}
+        <Box marginTop={1} flexDirection="column">
+          {data.endpoints.map((x) => (
+            <Button key={'open:' + x.name} onPress={() => go({ mode: 'detail', sel: x.name, msg: '', confirm: '' })}>
+              <Text color={x.enabled ? 'green' : undefined} dimColor={!x.enabled}>{x.enabled ? '●' : '○'} </Text>
+              {x.name} <Text dimColor>{x.url} · {x.models.length} modèle{x.models.length > 1 ? 's' : ''}{x.models.some((m) => m.alias === current) ? ' · actif' : ''}</Text>
+            </Button>
+          ))}
+          <Button key="add" label="+ Ajouter un serveur" hotkey="a" onPress={() => go({ mode: 'add', msg: '' })} />
+        </Box>
+        <Box marginTop={1} flexDirection="column">
           <Button key="claude" label="Revenir sur Claude" hotkey="c" onPress={act(() => runCommand($, 'use claude'))} />
-          <Text> </Text>
           <Button key="refresh-all" label="Tout rafraîchir" hotkey="r" onPress={act(() => runCommand($, 'refresh'))} />
         </Box>
-        <Text dimColor>Échap pour fermer</Text>
+        {note}
+        <Box marginTop={1}>
+          <Text dimColor>↑↓ naviguer · Entrée choisir · Échap fermer</Text>
+        </Box>
       </Box>
     )
   })
@@ -881,8 +907,8 @@ export const register: Register = (on) => {
     // /endpoint seul : le menu interactif (sans surface pour l'afficher, la liste en texte)
     if (!(e.args ?? '').trim()) {
       try {
-        await update($, menu, (m): Menu => ({ ...m, mode: 'list', msg: '', confirm: '', tick: m.tick + 1 }))
-        const opened = await $.ui.open({ id: PANE, title: 'Serveurs locaux', focus: true, closeOnEscape: true, rows: 18 })
+        await update($, menu, (m): Menu => ({ ...m, mode: 'list', sel: '', msg: '', confirm: '', tick: m.tick + 1 }))
+        const opened = await $.ui.open({ id: PANE, title: 'Serveurs locaux', focus: true, closeOnEscape: true, placement: 'full' })
         if (opened.isPlaced) return { text: 'Menu ouvert (Échap pour le fermer). /endpoint help liste les sous-commandes.', isTextDisplayOnly: true }
       } catch {
         /* pas de surface : on retombe sur la liste */

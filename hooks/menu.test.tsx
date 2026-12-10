@@ -36,7 +36,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     on('clock.now', () => ({ value: 1000 }))
 
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /basalt/ }))?.text).toContain('basalt')
+    expect((await ui.find({ type: 'Button', key: 'open:basalt' }))?.text).toContain('basalt')
+    expect(await ui.find({ type: 'Button', key: 'open:basalt' })).toBeTruthy()
+    expect(await ui.find({ type: 'Button', key: 'add' })).toBeTruthy()
+    // le détail s'ouvre sur un appui, avec ses modèles et ses actions
+    await ui.press({ key: 'open:basalt' })
     expect(await ui.find({ type: 'Button', key: 'use:local-basalt-qwen' })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'toggle:basalt' })).toBeTruthy()
     await ui.unmount()
@@ -55,6 +59,7 @@ test('désactiver un serveur écrit dans le stockage', async ($, on) => {
   on('settings.read', () => ({ value: {} }))
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'open:basalt' })
   await ui.press({ key: 'toggle:basalt' })
   expect(saved?.endpoints?.[0]?.enabled).toBe(false)
   await ui.unmount()
@@ -72,6 +77,7 @@ test('supprimer demande une confirmation', async ($, on) => {
   on('settings.read', () => ({ value: {} }))
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'open:basalt' })
   await ui.press({ key: 'remove:basalt' })
   // Premier appui : rien n'est supprimé, le bouton change de libellé
   expect(saved).toBeUndefined()
